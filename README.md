@@ -138,6 +138,6 @@
 - Протестированы три метода обнаружения аномалий. Isolation Forest с 5% contamination показал разумный процент выбросов.  
 - Разработанный пайплайн способен прогнозировать растворённый кислород на 24 часа с MAPE около 4.8%, что приемлемо для задач мониторинга качества воды.
 
-**Ссылка на репозиторий:** [https://github.com/Ad1ferous/time-series-analysis_kadakin]  
+**Ссылка на репозиторий:** [https://github.com/Ad1ferous/time-series-analysis]  
 **Ноутбук с полным кодом:** `analysis.ipynb`  
 **Файлы результатов:** `model_comparison.csv`
