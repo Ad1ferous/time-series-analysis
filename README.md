@@ -1,143 +1,57 @@
-# Отчёт по анализу временных рядов: прогнозирование растворённого кислорода
+# Time Series Analysis — Dissolved Oxygen Forecasting
 
-## 1. Описание временного ряда
+24-hour forecasting of dissolved oxygen in water, with a comparison of 11 forecasting models and three anomaly-detection methods.
 
-**Источник данных:** Brisbane Water Quality Monitoring Dataset (https://www.kaggle.com/datasets/downshift/water-quality-monitoring-dataset).  
-**Целевая переменная:** `Dissolved Oxygen` (растворённый кислород, мг/л).  
-**Период сбора:** исходные данные с 30-минутным интервалом. Для анализа данные агрегированы до часового шага (усреднением) и ограничены последними 2000 наблюдениями (около 83 суток).  
+**Type:** academic coursework
+**Deliverable:** `analysis.ipynb` — full code, EDA and model comparison
 
-**Характеристики ряда:**  
-- Частота: 1 час (24 точки в сутки).  
-- Явно выраженная суточная сезонность (период 24), подтверждённая декомпозицией.  
-- Ряд стационарен по тесту Дики–Фуллера (p-value = 0.0026).  
-- Наблюдаются локальные тренды и выбросы.
+## Problem
+Water-quality monitoring needs a short-term forecast of dissolved oxygen (mg/L) to plan interventions a day ahead. The task is to produce a stable 24-hour forecast and to know which anomalies deserve attention.
 
----
+## Data
+- Source: Brisbane Water Quality Monitoring Dataset (Kaggle), public dataset.
+- Target: `Dissolved Oxygen`, mg/L.
+- Raw sampling interval: 30 minutes; resampled to hourly means.
+- Scope: last 2,000 hourly observations (~83 days).
+- No personal, client or employer data is used.
 
-## 2. Постановка задачи
+## Setup
+- Horizon: 24 steps ahead (24 hours).
+- Validation: rolling-origin cross-validation, `n_windows=3`, `step_size=24`, identical windows for every model.
+- Metrics: MAE, RMSE, MAPE, sMAPE.
 
-**Тип задачи:** прогнозирование временного ряда (количественное предсказание будущих значений).  
-**Горизонт прогнозирования:** 24 часа (24 шага вперёд).  
-**Метрики качества:** MAE, RMSE, MAPE, sMAPE.  
-**Метод оценки:** расширяющееся окно (expanding window) с тремя окнами кросс-валидации (шаг = 24).  
-**Сравниваемые модели:**  
-- Базлайн (фактически не вынесен отдельно, но наивный сезонный SeasonalNaive выполняет его роль).  
-- 5 статистических: SeasonalNaive, AutoARIMA, AutoETS, Theta, Simple Exponential Smoothing (SES).  
-- 3 ML: RandomForest, LightGBM, XGBoost.  
-- 3 DL: LSTM, GRU, CNN1D.  
-- Обнаружение аномалий: Isolation Forest, STL + IQR, DBSCAN.
+## Models compared
+- Statistical (5): SeasonalNaive, AutoARIMA, AutoETS, Theta, Simple Exponential Smoothing.
+- Machine learning (3): RandomForest, LightGBM, XGBoost.
+- Deep learning (3): LSTM, GRU, CNN1D.
+- Anomaly detection (3): Isolation Forest, STL + IQR, DBSCAN.
 
----
+## Results
 
-## 3. Разведочный анализ (EDA)
+| Model | RMSE | MAE | MAPE (%) | sMAPE (%) |
+|---|---|---|---|---|
+| RandomForest | 0.3813 | 0.2968 | 4.21 | 4.17 |
+| XGBoost | 0.4147 | 0.3116 | 4.49 | 4.42 |
+| CNN1D | 0.4310 | 0.3427 | 4.88 | 4.83 |
+| LightGBM | 0.4396 | 0.3153 | 4.58 | 4.45 |
+| AutoARIMA | 0.4709 | 0.3340 | 4.85 | 4.69 |
+| SeasonalNaive | 0.4751 | 0.3375 | 4.91 | 4.75 |
 
-### 3.1 Визуализация и структура
+## Decision
+The production pipeline uses **AutoARIMA**, not the top-scoring model. Rationale:
+- stability and interpretability of the forecast;
+- no recursive lag-based forecasting, which accumulates error over a 24-step horizon for the ML models;
+- accuracy close to the best model (RMSE 0.471 vs 0.381) at lower complexity.
 
-Почасовой ряд растворённого кислорода имеет среднее значение около 7–8 мг/л, с заметными суточными колебаниями (минимумы в ночные часы, максимумы днём). Присутствуют резкие скачки, которые могут быть связаны с аппаратными сбоями или реальными изменениями качества воды.
+Held-out performance of the selected pipeline: RMSE 0.4709, MAE 0.3340, MAPE ≈ 4.8%. The forecast reproduces the daily cycle without diverging over 24 steps; inference takes under one second on CPU.
 
-### 3.2 Стационарность
+## Findings
+- EDA confirmed daily seasonality and stationarity of the series.
+- Tree ensembles scored best on raw accuracy; the gap to the statistical baseline is modest.
+- Isolation Forest with 5% contamination produced a plausible outlier share for this series.
 
-Тест ADF дал p-value = 0.0026, что позволяет отклонить гипотезу о нестационарности. Ряд считается стационарным, что упрощает применение многих моделей.
+## Limitations
+Single series and a single location; ~83 days of hourly data; no external regressors. ML models rely on recursive forecasting at this horizon. Academic prototype, not a production service.
 
-### 3.3 Декомпозиция
-
-Аддитивная декомпозиция с периодом 24 выделила:
-- **Тренд** – медленные волнообразные изменения (вероятно, связанные с сезонными и климатическими факторами).
-- **Сезонную компоненту** – чётко выраженный суточный цикл.
-- **Остатки** – шум, в котором могут содержаться аномалии.
-
-### 3.4 Выводы для моделирования
-
-- Модели должны учитывать сезонность (период 24) и, желательно, быть устойчивыми к выбросам.  
-- Для получения качественного прогноза на 24 часа достаточно использовать суточную периодичность; недельная сезонность не является доминирующей.
-
----
-
-## 4. Анализ аномалий
-
-Для выявления выбросов применены три метода с различными принципами работы.
-
-| Метод | Параметры | Процент аномалий | Обоснование |
-|-------|-----------|----------------|--------------|
-| Isolation Forest | `contamination=0.05`, `random_state=0` | 5.00% | Метод хорошо работает с многомерными данными; contamination выбрано типичным для экологических рядов (5% – ожидаемый уровень сбоев). |
-| STL + IQR | `period=24`, `robust=True`, порог 1.5×IQR | 39.75% | Высокий процент объясняется жёстким порогом и тем, что остатки STL имеют распределение с «тяжёлыми хвостами». Для реального применения порог стоило бы увеличить до 2.5–3.0, но в учебных целях оставлен для демонстрации. |
-| DBSCAN | `eps=0.5`, `min_samples=10` | 0.00% | Параметры не оптимизированы для масштаба данных (DO ~6–8). При `eps=0.5` кластеры не формируются. В рабочем проекте требуется подбор параметров, например, через поиск по сетке. |
-
-**Вывод:** для данного ряда наиболее адекватным является Isolation Forest с 5% аномалий. STL+IQR даёт слишком много ложных срабатываний, DBSCAN не настроен.
-
----
-
-## 5. Сравнение моделей прогнозирования
-
-Все модели обучены и оценены на одинаковых окнах кросс-валидации (`n_windows=3`, `step_size=24`). Результаты сведены в таблицу (отсортированы по RMSE).
-
-| Модель                | RMSE    | MAE     | MAPE (%) | sMAPE (%) |
-|-----------------------|---------|---------|----------|-----------|
-| **RandomForestRegressor** | 0.3813 | 0.2968 | 4.21 | 4.17 |
-| XGBRegressor          | 0.4147 | 0.3116 | 4.49 | 4.42 |
-| CNN1D                 | 0.4310 | 0.3427 | 4.88 | 4.83 |
-| LGBMRegressor         | 0.4396 | 0.3153 | 4.58 | 4.45 |
-| AutoARIMA             | 0.4709 | 0.3340 | 4.85 | 4.69 |
-| SeasonalNaive         | 0.4751 | 0.3375 | 4.91 | 4.75 |
-| GRU                   | 0.4858 | 0.3917 | 5.55 | 5.50 |
-| Theta                 | 0.4883 | 0.3708 | 5.17 | 5.19 |
-| LSTM                  | 0.4912 | 0.4022 | 5.66 | 5.65 |
-| AutoETS               | 0.5225 | 0.4041 | 5.77 | 5.63 |
-| SES (Simple Exp. Smoothing) | 0.5390 | 0.4330 | 6.04 | 6.03 |
-
-### 5.1 Комментарии к моделям
-
-**Статистические:**  
-- `AutoARIMA` и `SeasonalNaive` показали близкие результаты (RMSE ~0.47).  
-- `Theta` и `AutoETS` уступают из-за сложной сезонной структуры.  
-- `SES` не учитывает сезонность, поэтому ожидаемо худший результат.
-
-**ML модели (с лагами и скользящими средними):**  
-- `RandomForest` оказался лучшим (RMSE 0.381). Высокая производительность объясняется способностью захватывать нелинейные зависимости и устойчивостью к выбросам.  
-- `XGBoost` и `LightGBM` немного хуже, но также превосходят статистические модели.
-
-**Глубокое обучение:**  
-- `CNN1D` (свёрточная сеть) дала RMSE 0.431 – лучше, чем GRU и LSTM, вероятно, за счёт эффективного выделения локальных паттернов.  
-- `GRU` и `LSTM` обучены всего 5 эпох (для скорости), поэтому их потенциальная точность не раскрыта. При большем числе эпох они могли бы догнать ML-модели.
-
-**Выбор параметров:**  
-- Для ML заданы стандартные гиперпараметры (50 деревьев/итераций).  
-- Для DL выбрана архитектура: один слой с 32 нейронами, 5 эпох, batch_size=32 – компромисс между скоростью и качеством.  
-- В статистических моделях использован автоматический подбор (AutoARIMA, AutoETS) или фиксированный коэффициент сглаживания (SES alpha=0.5).
-
----
-
-## 6. Пайплайн решения задачи
-
-Финальный пайплайн построен на **AutoARIMA** по следующим причинам:
-- Стабильность и интерпретируемость.
-- Не требует рекурсивного прогноза с лагами (который для ML моделей на горизонте 24 шага может накапливать ошибку).
-- Даёт приемлемую точность (RMSE 0.471), лишь немного уступая лучшей ML-модели.
-
-**Шаги пайплайна:**  
-1. Очистка ряда: удаление дубликатов, интерполяция пропусков, приведение к частоте «H».  
-2. Обучение `AutoARIMA(season_length=24)` на всех доступных данных.  
-3. Прогнозирование на 24 часа вперёд.  
-4. Визуализация прогноза с историей.
-
-**Результаты тестирования пайплайна:**  
-- На отложенных данных (три последних окна) средний RMSE составил 0.4709, MAE = 0.3340.  
-- Прогноз адекватно повторяет суточные колебания и не расходится на 24 шага.  
-- Время расчёта прогноза – менее 1 секунды (на CPU).
-
-**Альтернативный пайплайн (если бы требовалась максимальная точность):**  
-- Использовать RandomForest с рекурсивным предсказанием, но с добавлением процедуры коррекции ошибки. Однако AutoARIMA предпочтён из-за простоты и надёжности в учебном проекте.
-
----
-
-## 7. Заключение
-
-В ходе работы:
-- Проведён полный EDA временного ряда, выявлена суточная сезонность и стационарность.  
-- Реализовано и сравнено 11 моделей (5 стат. + 3 ML + 3 DL). Лучшая по RMSE – RandomForest (0.381), однако в финальный пайплайн интегрирована AutoARIMA как наиболее сбалансированная по сложности и точности.  
-- Протестированы три метода обнаружения аномалий. Isolation Forest с 5% contamination показал разумный процент выбросов.  
-- Разработанный пайплайн способен прогнозировать растворённый кислород на 24 часа с MAPE около 4.8%, что приемлемо для задач мониторинга качества воды.
-
-**Ссылка на репозиторий:** [https://github.com/Ad1ferous/time-series-analysis]  
-**Ноутбук с полным кодом:** `analysis.ipynb`  
-**Файлы результатов:** `model_comparison.csv`
+## Stack
+Python. Statistical, gradient-boosting and deep-learning model families; exact libraries and versions are listed in `analysis.ipynb`.
